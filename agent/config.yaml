@@ -538,6 +538,9 @@ checkpointer:
   dsn_env: DATABASE_URL
   dsn_default: postgresql://gigbid:gigbid@localhost:5432/gigbid
   schema: langgraph
+  # neon closes connections when it sleeps; the pool checks each one before use
+  pool_max_size: 5
+  pool_max_idle_s: 120
 # long-term memory (langgraph store); tests use memory
 memory:
   backend: postgres

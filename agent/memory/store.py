@@ -11,7 +11,7 @@ from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres.aio import AsyncPostgresStore
 
 from agent.config import Settings, get_config
-from agent.graphs.checkpoint import postgres_dsn
+from agent.graphs.checkpoint import open_pool
 from agent.memory.promotion_rules import edit_patterns, should_promote, should_promote_outcome
 
 STYLE, EDITS, OUTCOME, PROPOSALS = "style", "style_edits", "outcome", "proposals"
@@ -34,7 +34,8 @@ async def open_store(settings: Settings | None = None) -> AsyncIterator[BaseStor
     if settings.memory.backend == "memory":
         yield InMemoryStore()
         return
-    async with AsyncPostgresStore.from_conn_string(postgres_dsn(settings)) as store:
+    async with open_pool(settings) as pool:
+        store = AsyncPostgresStore(conn=pool)
         await store.setup()
         yield store
 

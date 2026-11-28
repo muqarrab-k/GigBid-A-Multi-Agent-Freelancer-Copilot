@@ -10,6 +10,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
 
 from agent import handoffs
@@ -36,11 +38,26 @@ def postgres_dsn(settings: Settings) -> str:
 
 
 @asynccontextmanager
+async def open_pool(settings: Settings) -> AsyncIterator[AsyncConnectionPool[Any]]:
+    """Checked pool: a connection closed while the database slept is replaced, not reused."""
+    pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
+        postgres_dsn(settings), min_size=1, max_size=settings.checkpointer.pool_max_size,
+        max_idle=settings.checkpointer.pool_max_idle_s, check=AsyncConnectionPool.check_connection,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}, open=False)
+    await pool.open(wait=True)
+    try:
+        yield pool
+    finally:
+        await pool.close()
+
+
+@asynccontextmanager
 async def open_saver(settings: Settings | None = None) -> AsyncIterator[BaseCheckpointSaver[Any]]:
     settings = settings or get_config()
     if settings.checkpointer.backend == "memory":
         yield memory_saver()
         return
-    async with AsyncPostgresSaver.from_conn_string(postgres_dsn(settings), serde=serde()) as saver:
+    async with open_pool(settings) as pool:
+        saver = AsyncPostgresSaver(conn=pool, serde=serde())
         await saver.setup()
         yield saver

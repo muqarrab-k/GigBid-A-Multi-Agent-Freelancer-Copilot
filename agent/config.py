@@ -555,6 +555,9 @@ class CheckpointConfig(Strict):
     dsn_env: str
     dsn_default: str
     schema_name: str = Field(alias="schema")
+    pool_max_size: int = Field(default=5, ge=1)
+    # recycle idle connections before the database closes them
+    pool_max_idle_s: float = Field(default=120, gt=0)
 
     @property
     def dsn(self) -> str:
